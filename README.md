@@ -1,5 +1,5 @@
 # EMG Gesture Recognition on Edge
-**Developed by the Edge AI Team
+**Developed by the Longhorn Neurotech Edge AI Team**
 
 ## Overview
 
@@ -18,9 +18,10 @@ The dataset used for training the model. You can download it directly here:
 
 ## Repository Contents
 
-- **Notebooks:** Full pipeline including EDA, preprocessing, feature extraction, model training, Optuna hyperparameter tuning, and ONNX export.
-- **Deployment:** `run_inference.py` script to benchmark and run the quantized ONNX model locally on a Raspberry Pi.
-- **Models:** Exported FP32 and INT8 `.onnx` models for edge evaluation.
+- **Notebook (`MLP_quantized.ipynb`):** EDA, windowing, feature extraction, MLP training, Optuna hyperparameter search, ONNX export, and static INT8 quantization.
+- **Deployment:** `run_inference.py` times the FP32 and INT8 ONNX models on the test set on a Raspberry Pi.
+- **Profiling:** `MLResourceUse.py` logs CPU temperature, per-core usage, RAM, clock frequency, and core voltage on the Pi while `run_inference.py` runs (start it first in a second terminal). Its power and energy columns are estimates from a fixed switching-capacitance constant, not measurements.
+- **Models:** `emg_mlp_model.onnx` (FP32, with weights in `emg_mlp_model.onnx.data`) and `emg_mlp_model_quantized.onnx` (INT8).
 
 
 ---
@@ -38,17 +39,12 @@ git clone https://github.com/LonghornNeurotech/Edge_EMG_Classification.git
 cd Edge_EMG_Classification
 ```
 
-### 2. Download Model and Data Artifacts (Google Drive)
+### 2. Add the Test Data
 
-Next, download your heavy model binaries (`.onnx` files) and the evaluation dataset (`.npy` files) from Google Drive directly into the folder you just cloned:
-
-```bash
-pip install gdown --break-system-packages
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
-```
+The ONNX models are already in this repository. The test set is not: run the notebook's last cell (section 5.1) to create `X_test.npy` and `y_test.npy`, then copy both files into the cloned folder on the Pi, for example:
 
 ```bash
-gdown --folder "https://drive.google.com/drive/folders/YOUR_DRIVE_LINK_HERE" -O ./
+scp X_test.npy y_test.npy <user>@<pi-hostname>:~/Edge_EMG_Classification/
 ```
 
 ### 3. Setup Python Virtual Environment
@@ -89,7 +85,7 @@ python run_inference.py
 
 ## Benchmark Results (Raspberry Pi Zero 2 W)
 
-Running inference on the test set (**4,497 samples**) yielded the following performance metrics:
+Both models were run one window at a time (batch size 1) on the held-out test set (**4,497 windows**):
 
 | Model Version | Accuracy | Total Time | Avg Latency/Sample |
 |---|---|---|---|
@@ -100,4 +96,13 @@ Running inference on the test set (**4,497 samples**) yielded the following perf
 
 ## Conclusion
 
-Static 8-bit quantization achieved a **2.4x speedup** (cutting latency from 1.04ms to 0.43ms) with a negligible accuracy drop of only **0.13%**.
+Static INT8 quantization cut average latency from 1.04 ms to 0.43 ms per window (**2.4x faster**) and reduced test accuracy by **0.13 percentage points** (90.50% to 90.37%). The INT8 model file is 311 KB, compared with about 1.16 MB for FP32.
+
+---
+
+## Limitations
+
+- Windows are 100 samples (0.5 s) with a 50-sample step, so neighboring windows share half their samples. The train/validation/test split is random at the window level, so a test window can overlap windows used in training.
+- The subject ID column is dropped before splitting, so the same subjects appear in the training and test sets.
+- The reported accuracy is therefore an estimate for new windows from subjects seen in training, and is likely higher than accuracy on a new user. Holding out whole subjects is the next step.
+- The latency comparison is not affected by the split: both models run on the same 4,497 inputs.
